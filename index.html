@@ -273,6 +273,7 @@ html.ffon,html.ffon body{overflow:hidden}
 .ffbar .cvmic{min-height:72px;padding:8px 4px;font-size:22px}.ffbar>.cvmic,.ffbar .flip{flex:1;display:flex}
 .ffbar .flip{transform:rotate(180deg)}.ffbar .flip .cvmic{flex:1}
 .ffmid{display:flex;flex-direction:column;gap:6px;justify-content:center}
+.paidrow{padding:6px 4px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:6px}.paidrow:last-of-type{border-bottom:0}.paidrow.on{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 .cvb{cursor:pointer;padding:16px 14px}.cvb [data-act=cvsay]{font-size:20px;padding:8px 12px}.cvb.me{border-left:4px solid var(--acc)}.cvb.you{border-left:4px solid #3a6b5a;background:color-mix(in srgb,var(--card) 88%,#3a6b5a)}
 .huge{font-size:calc(40px*var(--fz,1));font-weight:700;line-height:1.35;text-align:center;padding:24px 4px;word-break:break-word}
 @media print{.rimg{width:auto!important;height:auto!important;max-width:100%!important;max-height:12cm!important}.card.row:has(.rimg){display:block}header,nav,.fab,.noprint,.chips{display:none!important}.printonly{display:block!important}body{padding:0;background:#fff;color:#000}.card{break-inside:avoid;border-color:#ccc;background:#fff}.daybar{position:static;background:#fff}a{color:#000}}
@@ -3085,12 +3086,15 @@ const V = {
     const cdays = tripDays(t).length ? tripDays(t) : [...new Set(t.exp.map((e) => e.date).filter(Boolean))].sort();
     if (t.exp.length && cdays.length > 1) h += `<h2>每日花費（${t.home}）</h2><div class="card">${barChart(cdays.map((d) => { const v = dsum(d); return { k: d.slice(5), v, warn: daily && v > daily, tip: `${d}(${dayName(d)})：${fmt(v)} ${t.home}${daily && v > daily ? "・超過每日預算" : ""}` }; }), daily, "每日預算")}</div>`;
     if (Object.keys(byCat).length) h += `<h2>分類（${t.home}）</h2><div class="card"><table>${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<tr><td style="width:70px">${c}</td><td><div class="bar"><i style="width:${(v / maxC) * 100}%"></i></div></td><td class="r" style="width:90px">${fmt(v)}</td><td class="r mut" style="width:44px">${fmt((v / total) * 100)}%</td></tr>`).join("")}</table></div>`;
-    if (t.people.length > 1 && t.exp.length) h += settle(t);
+    if (t.people.length > 1 && t.exp.length) h += paidHtml(t) + settle(t);
+    if (filt.payer && !t.people.includes(filt.payer)) filt.payer = "";
+    const pf = t.people.length > 1 && filt.payer, xs = pf ? t.exp.filter((e) => e.payer === pf) : t.exp;
+    if (pf) h += `<div class="card row" id="payerBar" style="margin-top:10px;scroll-margin-top:70px"><span class="sp">👛 只看 <b>${esc(pf)}</b> 付的：${xs.length} 筆・<b>${fmt(xs.reduce((a, e) => a + toHome(e.amt, e.cur), 0))}</b> ${t.home}</span><button class="sm" data-act="payerf" data-p="">✕ 顯示全部</button></div>`;
     // 只先顯示最近 80 筆, 其餘按「顯示全部」
-    const LIMIT = 80, sorted = t.exp.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    const LIMIT = 80, sorted = xs.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
     const shown = filt.expAll ? sorted : sorted.slice(0, LIMIT);
     const by = {}; shown.forEach((e) => (by[e.date || "未定"] ||= []).push(e));
-    const dayTot = {}; t.exp.forEach((e) => { const k = e.date || "未定"; dayTot[k] = (dayTot[k] || 0) + toHome(e.amt, e.cur); });
+    const dayTot = {}; xs.forEach((e) => { const k = e.date || "未定"; dayTot[k] = (dayTot[k] || 0) + toHome(e.amt, e.cur); });
     h += Object.keys(by).sort().reverse().map((d) => `<div class="daybar row"><span class="sp">${d} ${dayName(d) ? "(" + dayName(d) + ")" : ""}</span><span class="mut" style="${daily && dayTot[d] > daily ? "color:var(--red);font-weight:700" : ""}">${fmt(dayTot[d])} ${t.home}${daily && dayTot[d] > daily ? " 超支" : ""}</span></div>` +
       by[d].map((e) => `<div class="card row" data-edit="exp:${e.id}"><div class="sp"><b>${esc(e.note || e.cat)}</b>${e.fileId ? ` <button class="sm" data-act="fopen" data-k="exp" data-id="${e.id}">🧾</button>` : ""}<div class="mut">${esc(e.cat)}・${esc(e.pay || "")}${t.people.length > 1 ? `・${esc(e.payer)}付` : ""}</div></div>
         <div style="text-align:right"><b>${fmt(e.amt, 2)} ${e.cur}</b>${e.cur !== t.home ? `<div class="mut">≈ ${fmt(toHome(e.amt, e.cur))} ${t.home}</div>` : ""}</div></div>`).join("")).join("");
@@ -3318,6 +3322,17 @@ function tkCard(k) {
     <div class="mut">${k.date || ""}${k.code ? `・<span style="user-select:all">${esc(k.code)}</span>` : ""}</div>${k.note ? `<div class="mut">${esc(k.note)}</div>` : ""}
     <div class="row" style="margin-top:6px">${k.fileId ? `<button class="sm pri" data-act="tkopen" data-id="${k.id}">開啟 ${esc(k.fileName)}</button>` : ""}<button class="sm" data-act="tkused" data-id="${k.id}">${k.used ? "標為未使用" : "✓ 已使用"}</button></div></div>`;
 }
+// 每個人各付了多少: 總額、筆數、依分類; 點一下只看那個人付的
+function paidHtml(t) {
+  const H = t.home, per = t.people.map((p) => { const es = t.exp.filter((e) => e.payer === p), cats = {};
+    es.forEach((e) => (cats[e.cat] = (cats[e.cat] || 0) + toHome(e.amt, e.cur)));
+    return { p, n: es.length, v: Object.values(cats).reduce((a, b) => a + b, 0), cats }; });
+  const all = per.reduce((a, x) => a + x.v, 0) || 1, mx = Math.max(1, ...per.map((x) => x.v));
+  return `<h2>各付了多少（${H}）</h2><div class="card">${per.map((x) => `<div class="paidrow${filt.payer === x.p ? " on" : ""}" data-act="payerf" data-p="${esc(x.p)}">
+      <div class="row"><b style="min-width:3em">${esc(x.p)}</b><div class="sp"><div class="bar"><i style="width:${(x.v / mx) * 100}%"></i></div></div><b class="r">${fmt(x.v)}</b><span class="mut r" style="width:3.2em">${Math.round((x.v / all) * 100)}%</span></div>
+      <div class="mut" style="font-size:calc(12px*var(--fz,1))">${x.n} 筆${x.n ? "・" + Object.entries(x.cats).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${esc(c)} ${fmt(v)}`).join("・") : ""}</div></div>`).join("")}
+    <div class="mut" style="margin-top:6px;font-size:calc(12px*var(--fz,1))">點名字只看那個人付的</div></div>`;
+}
 function settle(t) {
   const { paid, owe, tr } = settleCalc(t);
   return `<div class="card"><div class="row"><h3 class="sp">分帳結算</h3><button class="sm" data-act="settleshare">傳給大家</button></div>
@@ -3413,6 +3428,7 @@ document.addEventListener("click", async (e) => {
       t.shop.push(x); save(); toast(`已加入必買：${x.name}`); filt.pk = "必買"; return goTab("pack");
     }
     else if (act === "near") return findNear(t, el.dataset.k);
+    else if (act === "payerf") { filt.payer = filt.payer === el.dataset.p ? "" : el.dataset.p; render(); if (filt.payer) setTimeout(() => { const c = $("#payerBar"); c && c.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30); return; }
     else if (act === "cvmic") return cvMic(t, el.dataset.dir);
     else if (act === "cvtype") { const v = $("#cvTxt").value.trim(); if (v) cvAdd(t, el.dataset.dir === "me", v); return; }
     else if (act === "cvsay") { const m = cv.log[+el.dataset.i]; return m && speak(m.out, m.lang); }
