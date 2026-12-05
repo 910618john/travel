@@ -336,10 +336,12 @@ html.ffon,html.ffon body{overflow:hidden}
 @keyframes bookL{0%{opacity:0;transform:perspective(1400px) rotateY(32deg) translate3d(-6%,0,0)}60%{opacity:1}100%{opacity:1;transform:perspective(1400px) rotateY(0) translate3d(0,0,0)}}
 @keyframes bookF{0%{opacity:0;transform:translate3d(0,10px,0)}100%{opacity:1;transform:translate3d(0,0,0)}}
 #view.anim-r{transform-origin:left center}#view.anim-l{transform-origin:right center}
-#view[class*="anim-"]{will-change:transform,opacity;backface-visibility:hidden}
-:root:not([data-anim]) #view.anim-r,:root[data-anim="flip"] #view.anim-r,:root[data-anim="flip"] #view.anim-f{animation:bookR .55s cubic-bezier(.22,.61,.36,1) both}
-:root:not([data-anim]) #view.anim-l,:root[data-anim="flip"] #view.anim-l{animation:bookL .55s cubic-bezier(.22,.61,.36,1) both}
-:root:not([data-anim]) #view.anim-f{animation:bookF .42s cubic-bezier(.22,.61,.36,1) both}
+@keyframes calR{from{opacity:.3;transform:translate3d(24px,0,0)}to{opacity:1;transform:none}}@keyframes calL{from{opacity:.3;transform:translate3d(-24px,0,0)}to{opacity:1;transform:none}}
+:root:not([data-anim]) #view.anim-r,:root[data-anim="flip"] #view.anim-r,:root[data-anim="flip"] #view.anim-f{animation:bookR .55s cubic-bezier(.22,.61,.36,1) backwards}
+:root:not([data-anim]) #view.anim-l,:root[data-anim="flip"] #view.anim-l{animation:bookL .55s cubic-bezier(.22,.61,.36,1) backwards}
+:root:not([data-anim]) #view.anim-f{animation:bookF .42s cubic-bezier(.22,.61,.36,1) backwards}
+/* 行事曆很高, iOS 對超大 3D 圖層會畫不出來(整頁空白), 改平面滑動 */
+#view.anim-r:has(.cal){animation:calR .3s ease-out backwards!important}#view.anim-l:has(.cal){animation:calL .3s ease-out backwards!important}#view.anim-f:has(.cal){animation:bookF .3s ease-out backwards!important}
 /* 防止動畫時畫面變寬而左右抖動 */
 html,body{overflow-x:clip}
 @supports not (overflow-x:clip){html,body{overflow-x:hidden}}
@@ -461,8 +463,15 @@ function flushPush() {
 // 關掉或切到背景前, 把還沒傳的送出去
 addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushPush();
-  else loadRates(); // 切回來時, 超過 6 小時就重抓匯率
+  else { loadRates(); unstick(); } // 切回來時, 超過 6 小時就重抓匯率
 });
+// 切到背景/從地圖回來時, 卡住的翻頁動畫或拖曳狀態會讓畫面(行事曆)看起來不見 -> 全部復原
+function unstick() {
+  const v = document.getElementById("view"); if (!v) return;
+  v.classList.remove("anim-l", "anim-r", "anim-f"); v.style.opacity = v.style.transform = "";
+  if (typeof calDrag !== "undefined" && calDrag.on) { calDrag.on = false; dayDrop.hide(); document.querySelectorAll(".caldrag").forEach((e) => { e.classList.remove("caldrag"); e.style.opacity = e.style.zIndex = ""; }); render(); }
+}
+addEventListener("pageshow", (e) => e.persisted && unstick());
 addEventListener("pagehide", flushPush);
 // 舊版建立的旅程缺新功能的欄位(錢包、日記、必買…), 載入時補上預設值
 function fillTrip(t) {
