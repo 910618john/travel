@@ -887,6 +887,61 @@ async function initMap(t) {
 }
 
 // ===== 分享 / 列印 =====
+// ===== 行程匯出: 行事曆檔(.ics)、Excel(.csv)、文字檔(.txt) =====
+function saveFile(name, body, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name.replace(/[\\/:*?"<>|]/g, "_");
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+// 當地時間 → UTC(行程時間都是目的地時間, 匯進日曆才不會差時差)
+function localToUtc(date, time, tz) {
+  const [y, mo, d] = date.split("-").map(Number), [h, mi] = (time || "00:00").split(":").map(Number), guess = Date.UTC(y, mo - 1, d, h, mi);
+  if (!tz) return new Date(guess);
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+    const asTz = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
+    return new Date(guess - (asTz - guess));
+  } catch (e) { return new Date(guess); }
+}
+function itinIcs(t) {
+  const tz = t.loc && t.loc.tz, st = (dt) => dt.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const esc2 = (v) => String(v || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
+  const fold = (l) => { const out = []; let cur = ""; for (const ch of l) { if (new TextEncoder().encode(cur + ch).length > 73) { out.push(cur); cur = " " + ch; } else cur += ch; } return out.concat(cur).join("\r\n"); };
+  const ev = t.itin.filter((i) => i.date).sort((a, b) => a.date.localeCompare(b.date) || byOrd(a, b)).map((i) => {
+    const multi = isMulti(i), lines = ["BEGIN:VEVENT", `UID:${i.id}@travel-${t.id}`, `DTSTAMP:${st(new Date())}`];
+    if (i.time) {
+      const a = localToUtc(i.date, i.time, tz); let b = localToUtc(multi ? i.endDate : i.date, i.end || (multi ? "11:00" : hm(toMin(i.time) + 60)), tz);
+      if (b <= a) b = new Date(a.getTime() + (multi ? 864e5 : 36e5));
+      lines.push(`DTSTART:${st(a)}`, `DTEND:${st(b)}`);
+    } else {
+      const nx = (d) => { const x = new Date(d + "T00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+      lines.push(`DTSTART;VALUE=DATE:${i.date.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${nx(multi ? i.endDate : i.date).replace(/-/g, "")}`);
+    }
+    const map = itinMapUrl(i), desc = [i.note, i.mode ? "交通：" + i.mode : "", map ? "地圖：" + map : ""].filter(Boolean).join("\n");
+    lines.push(`SUMMARY:${esc2(`${icatIcon(icatOf(i))} ${i.title}`)}`);
+    if (i.place && !isUrl(i.place)) lines.push(`LOCATION:${esc2(i.place)}`);
+    if (desc) lines.push(`DESCRIPTION:${esc2(desc)}`);
+    if (map) lines.push(`URL:${map}`);
+    return lines.concat("END:VEVENT").map(fold).join("\r\n");
+  });
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//travel-notebook//ZH-TW", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", fold(`X-WR-CALNAME:${esc2(t.name)}`), ...ev, "END:VCALENDAR"].join("\r\n") + "\r\n";
+}
+function itinCsv(t) {
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["日期", "星期", "開始", "結束", "結束日期", "分類", "行程", "地點", "交通方式", "備註", "地圖連結"]]
+    .concat(t.itin.slice().sort((a, b) => (a.date || "9").localeCompare(b.date || "9") || byOrd(a, b)).map((i) => [i.date || "未定", i.date ? dayName(i.date) : "", i.time, i.end, isMulti(i) ? i.endDate : "", icatOf(i), i.title, i.place, i.mode, i.note, itinMapUrl(i)]));
+  return "\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n");
+}
+function exportDlg(t) {
+  const dlg = $("#dlg"); dlg.onclose = null;
+  const n = t.itin.length, it = (k, ic, name, sub) => `<button type="button" data-act="itexp" data-k="${k}" style="width:100%;text-align:left;margin:0 0 8px;padding:12px 14px"><b>${ic} ${name}</b><div class="mut" style="font-size:calc(12px*var(--fz,1));margin-top:2px">${sub}</div></button>`;
+  $("#dlgForm").innerHTML = `<h3 style="margin-top:0">匯出行程（${n} 筆）</h3>
+    ${it("ics", "📅", "行事曆檔 .ics", "加入 iPhone 行事曆、Google 日曆；時間會照當地時區換算")}
+    ${it("csv", "📊", "Excel 表格 .csv", "用 Excel、Numbers、Google 試算表開")}
+    ${it("txt", "📝", "文字檔 .txt", "純文字，好傳 LINE 或存備忘錄")}
+    ${it("pdf", "🖨", "PDF／列印", "用手機的列印功能存成 PDF")}
+    <div class="row" style="margin-top:8px"><span class="sp"></span><button value="cancel" class="pri">關閉</button></div>`;
+  dlg.showModal();
+}
 function itinText(t) {
   let s = `${t.name}\n${t.start || ""}～${t.end || ""}\n`;
   const by = {}; t.itin.forEach((i) => (by[i.date || "未定"] ||= []).push(i));
@@ -3015,7 +3070,7 @@ const V = {
     if (filt.iv === "日記") filt.iv = "行事曆"; // 日記分頁已拿掉
     const mode = filt.iv || "行事曆";
     let h = `<div class="row noprint" style="margin-bottom:8px"><div class="chips tight" style="margin:0">${["行事曆", "清單", "景點", "地圖"].map((m) => `<button class="${m === mode ? "on" : ""}" data-f="iv" data-v="${m}">${{ 行事曆: "🕘", 清單: "📋", 景點: "📍", 地圖: "🗺", 日記: "📔" }[m]} ${m}${m === "景點" && unsched(t).length ? ` <span class="badge">${unsched(t).length}</span>` : ""}</button>`).join("")}</div><span class="sp"></span>
-      ${mode === "清單" ? '<button class="sm" data-act="hourschk">🕘 檢查營業時間</button><button class="sm" data-act="share">分享</button><button class="sm" data-act="print">列印/PDF</button>' : ""}</div>`;
+      ${mode === "清單" ? '<button class="sm" data-act="hourschk">🕘 檢查營業時間</button><button class="sm" data-act="share">分享</button><button class="sm" data-act="itexpd">⬇ 匯出</button><button class="sm" data-act="print">列印/PDF</button>' : mode === "行事曆" ? '<button class="sm" data-act="itexpd">⬇ 匯出</button>' : ""}</div>`;
     if (mode === "景點") return h + `<div class="mut" style="margin-bottom:6px">想去的地方先收在這裡，按「加入行程」或在行事曆裡「排進今天」</div>` + V.spots(t);
     if (mode === "行事曆") return h + calHtml(t);
     if (mode === "地圖") {
@@ -3494,6 +3549,16 @@ document.addEventListener("click", async (e) => {
     else if (act === "prepreset") { if (!confirm("行前準備全部取消打勾？")) return; const old = t.prep; t.prep = {}; save(); render(); return toast("已全部重來", "復原", () => { t.prep = old; save(); render(); }); }
     else if (act === "prep") { if (el.checked) t.prep[el.dataset.key] = 1; else delete t.prep[el.dataset.key]; }
     else if (act === "print") return window.print();
+    else if (act === "itexpd") return exportDlg(t);
+    else if (act === "itexp") {
+      const k = el.dataset.k; $("#dlg").close();
+      if (!t.itin.length) return toast("還沒有行程可以匯出");
+      if (k === "pdf") { filt.iv = "清單"; render(); return setTimeout(() => window.print(), 300); }
+      if (k === "ics") saveFile(`${t.name}-行程.ics`, itinIcs(t), "text/calendar;charset=utf-8");
+      if (k === "csv") saveFile(`${t.name}-行程.csv`, itinCsv(t), "text/csv;charset=utf-8");
+      if (k === "txt") saveFile(`${t.name}-行程.txt`, itinText(t), "text/plain;charset=utf-8");
+      return toast("已匯出，檔案在「下載項目」");
+    }
     else if (act === "share") {
       const txt = itinText(t);
       if (navigator.share) return navigator.share({ title: t.name, text: txt }).catch(() => {});
