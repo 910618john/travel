@@ -468,7 +468,7 @@ addEventListener("pagehide", flushPush);
 function fillTrip(t) {
   const base = newTrip(); for (const k of Object.keys(base)) if (t[k] == null) t[k] = base[k];
   // 行事曆裡從景點排進來、自己沒寫備註的, 帶入景點的備註
-  for (const i of t.itin || []) { const sp = (i.spotId && t.spots.find((x) => x.id === i.spotId)) || t.spots.find((x) => x.name === i.title); if (sp && !i.note && sp.note) i.note = sp.note; }
+  for (const i of t.itin || []) { const sp = (i.spotId && t.spots.find((x) => x.id === i.spotId)) || t.spots.find((x) => x.name === i.title); if (sp && !i.note && sp.note) i.note = sp.note; if (sp && !i.hours && sp.hours && !(i.endDate && i.endDate > i.date)) i.hours = sp.hours; }
   return t;
 }
 S.trips.forEach(fillTrip);
@@ -703,6 +703,7 @@ function openForm(kind, item, after, pre) {
       for (const i of linked) {
         if ((i.note || "") === (item.note || "") || !i.note) i.note = o.note || "";
         if ((i.place || "") === (item.addr || item.name || "") || !i.place) { if (o.addr && i.place !== o.addr) { i.place = o.addr; i.lat = o.lat ?? null; i.lon = o.lon ?? null; } }
+        if ((i.hours || "") === (item.hours || "") || !i.hours) i.hours = o.hours || "";
         if (i.title === item.name && o.name !== item.name) i.title = o.name;
         i.spotId ||= item.id;
       }
@@ -1711,9 +1712,14 @@ function parseHours(s) {
   const r = { closed: new Set() };
   // 可能有好幾段: "11:30-14:00, 17:00-22:00" 或 "11:30-22:00 休息14:00-17:00"(中間休息=空班)
   const rs = [...s.matchAll(/(\d{1,2})[:：]?(\d{2})\s*[-~〜～–—至到]\s*(\d{1,2})[:：]?(\d{2})/g)].map((m) => {
-    const a = +m[1] * 60 + +m[2]; let b = +m[3] * 60 + +m[4]; if (b <= a) b += 1440;
+    const a = +m[1] * 60 + +m[2]; let b = +m[3] * 60 + +m[4];
+    if (b === 720 && a >= 780) b = 1440; // 「17:00-12:00」: 12 點是半夜 12 點(24:00)的意思
+    if (b <= a) b += 1440;
     return { a, b, brk: /(休息|午休|中休|休憩|空班|準備中|break)\s*[:：]?\s*$/i.test(s.slice(Math.max(0, m.index - 6), m.index)) };
   });
+  // 「休息」那段落在營業時間外面 = 其實是第二段營業(例: 11:30-15:00 休息17:30-21:00)
+  const o0 = rs.filter((x) => !x.brk);
+  if (o0.length) { const lo = Math.min(...o0.map((x) => x.a)), hi = Math.max(...o0.map((x) => x.b)); rs.forEach((x) => { if (x.brk && (x.a >= hi || x.b <= lo)) x.brk = false; }); }
   const opens = rs.filter((x) => !x.brk).sort((x, y) => x.a - y.a);
   if (opens.length) {
     r.open = opens[0].a; r.close = Math.max(...opens.map((x) => x.b));
@@ -2216,6 +2222,7 @@ document.addEventListener("pointerdown", (e) => {
     }
     const hs = sp._hotel && hotelSpot(t, filt.cd) || sp; // 拖到別天要用那天住的飯店
     const it = { id: uid(), date: filt.cd, time: hm(minute), end: hm(Math.min(minute + DUR, 23 * 60 + 59)), title: spotItin(hs).title, place: hs.addr || hs.name, note: hs.note || "", lat: hs.lat, lon: hs.lon, cat: si.cat };
+    if (hs.hours) it.hours = hs.hours;
     if (si.spotId) it.spotId = si.spotId;
     t.itin.push(it); placeByTime(t, it); save(); render();
     toast(`已排入 ${it.time} ${it.title}`, "復原", () => { t.itin = t.itin.filter((x) => x !== it); save(); render(); });
@@ -3458,7 +3465,7 @@ document.addEventListener("click", async (e) => {
   if (act) {
     e.stopPropagation();
     if (act === "spotdone") { const s = t.spots.find((x) => x.id === id); s.done = !s.done; }
-    else if (act === "spot2itin") { const s = t.spots.find((x) => x.id === id); return openForm("itin", null, null, { title: s.name, place: s.addr || s.name, note: s.note || "", lat: s.lat, lon: s.lon, spotId: s.id, cat: { 美食: "美食", 咖啡: "美食", 甜點: "美食", 購物: "購物" }[s.cat] || "景點" }); }
+    else if (act === "spot2itin") { const s = t.spots.find((x) => x.id === id); return openForm("itin", null, null, { title: s.name, place: s.addr || s.name, note: s.note || "", hours: s.hours || "", lat: s.lat, lon: s.lon, spotId: s.id, cat: { 美食: "美食", 咖啡: "美食", 甜點: "美食", 購物: "購物" }[s.cat] || "景點" }); }
     else if (act === "tkused") { const k = t.tickets.find((x) => x.id === id); k.used = !k.used; }
     else if (act === "tkopen" || act === "fopen") {
       const k = t[el.dataset.k || "tickets"].find((x) => x.id === id);
@@ -3507,7 +3514,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "usotog") { filt.uso = filt.uso === false; return render(); }
     else if (act === "usadd") {
       const sp = spotById(t, id); if (!sp) return; const si = spotItin(sp), tm = el.dataset.tm, e2 = hm(Math.min(toMin(tm) + si.dur, 23 * 60 + 59));
-      return openForm("itin", null, null, { date: filt.cd, time: tm, end: e2, title: si.title, place: sp.addr || sp.name, note: sp.note || "", lat: sp.lat, lon: sp.lon, ...(si.spotId ? { spotId: si.spotId } : {}), cat: si.cat });
+      return openForm("itin", null, null, { date: filt.cd, time: tm, end: e2, title: si.title, place: sp.addr || sp.name, note: sp.note || "", hours: sp.hours || "", lat: sp.lat, lon: sp.lon, ...(si.spotId ? { spotId: si.spotId } : {}), cat: si.cat });
     }
     else if (act === "calnew") {
       const r = el.getBoundingClientRect(), m = +el.dataset.lo * 60 + Math.floor(((e.clientY - r.top) / HPX) * 2) * 30;
