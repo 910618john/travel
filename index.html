@@ -499,7 +499,7 @@ const idb = new Promise((res, rej) => {
 const xf = (u, o = {}) => fetch(u, o.signal || !AbortSignal.timeout ? o : { ...o, signal: AbortSignal.timeout(20000) });
 async function fput(id, blob) { const db = await idb; return new Promise((res, rej) => { const tx = db.transaction("f", "readwrite"); tx.objectStore("f").put(blob, id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 async function fget(id) { const db = await idb; return new Promise((res) => { const r = db.transaction("f").objectStore("f").get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }); }
-async function fdel(id) { const db = await idb; db.transaction("f", "readwrite").objectStore("f").delete(id); }
+async function fdel(id) { if (typeof thumbUrl !== "undefined" && thumbUrl.has(id)) { URL.revokeObjectURL(thumbUrl.get(id)); thumbUrl.delete(id); } const db = await idb; db.transaction("f", "readwrite").objectStore("f").delete(id); }
 
 // ===== 匯率 =====
 const CURS = ["TWD", "JPY", "KRW", "USD", "EUR", "GBP", "CNY", "HKD", "MOP", "THB", "SGD", "MYR", "VND", "PHP", "IDR", "AUD", "NZD", "CAD", "CHF", "CZK", "TRY", "AED"];
@@ -1846,12 +1846,16 @@ function receiptsHtml(t) {
   return h;
 }
 // 收據縮圖: 從本機讀, 沒有就從雲端抓
+// 縮圖網址記起來重用: 以前每次重畫都產生新的, 照片多時手機記憶體會被吃光(App 可能被系統重開)
+const thumbUrl = new Map();
 async function fillThumbs() {
   const t = T();
   for (const img of document.querySelectorAll("img[data-fid]")) {
-    let b = await fget(img.dataset.fid);
-    if (!b && window.TravelSync && TravelSync.user) { b = await TravelSync.getFile(t, img.dataset.fid); if (b) await fput(img.dataset.fid, b); }
-    if (b && img.isConnected) img.src = URL.createObjectURL(b);
+    const id = img.dataset.fid;
+    if (thumbUrl.has(id)) { if (img.src !== thumbUrl.get(id)) img.src = thumbUrl.get(id); continue; }
+    let b = await fget(id);
+    if (!b && window.TravelSync && TravelSync.user) { b = await TravelSync.getFile(t, id).catch(() => null); if (b) await fput(id, b); }
+    if (b && img.isConnected) { const u = thumbUrl.get(id) || URL.createObjectURL(b); thumbUrl.set(id, u); img.src = u; }
   }
 }
 function receiptsCsv(t) {
@@ -3531,7 +3535,7 @@ document.addEventListener("click", async (e) => {
       let blob = await fget(k.fileId);
       if (!blob && window.TravelSync && TravelSync.user) { el.textContent = "下載中…"; blob = await TravelSync.getFile(t, k.fileId); if (blob) await fput(k.fileId, blob); render(); }
       if (!blob) return alert("找不到檔案（可能是在別的裝置上傳、而且太大沒有同步）");
-      const w = window.open(URL.createObjectURL(blob), "_blank"); if (!w) location.href = URL.createObjectURL(blob); return;
+      const u = URL.createObjectURL(blob); setTimeout(() => URL.revokeObjectURL(u), 60000); if (!window.open(u, "_blank")) location.href = u; return;
     }
     else if (act === "fxreload") return loadRates(true);
     else if (act === "geoall") return geoAll(t);
@@ -3626,7 +3630,7 @@ document.addEventListener("click", async (e) => {
       return toast("已匯出，檔案在「下載項目」");
     }
     else if (act === "pdfshare" && pdfOut) { const f = new File([pdfOut.blob], pdfOut.name, { type: "application/pdf" }); return navigator.share({ files: [f], title: pdfOut.name }).catch((e) => e.name !== "AbortError" && toast("分享失敗，改用「下載」")); }
-    else if (act === "pdfopen" && pdfOut) { const u = URL.createObjectURL(pdfOut.blob); if (!window.open(u, "_blank")) location.href = u; return; }
+    else if (act === "pdfopen" && pdfOut) { const u = URL.createObjectURL(pdfOut.blob); setTimeout(() => URL.revokeObjectURL(u), 60000); if (!window.open(u, "_blank")) location.href = u; return; }
     else if (act === "pdfdl" && pdfOut) { saveFile(pdfOut.name, pdfOut.blob, "application/pdf"); return toast("已下載，檔案在「下載項目」"); }
     else if (act === "share") {
       const txt = itinText(t);
