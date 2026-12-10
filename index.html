@@ -666,6 +666,27 @@ function openForm(kind, item, after, pre) {
     };
     f.elements.cat.addEventListener("change", upd); upd();
   }
+  // 訂位: 換類型時欄位名稱跟著換, 用不到的欄位藏起來(值保留)
+  if (kind === "books" && f.elements.type) {
+    const BL = {
+      機票: { title: "航班號（例如 CI110）", from: "出發機場", to: "抵達機場", start: "起飛時間", end: "抵達時間", code: "訂位代號", seat: "座位" },
+      住宿: { title: "飯店名稱", from: "地址（貼 Google 地圖連結也可以）", to: null, start: "入住時間", end: "退房時間", code: "訂房編號", seat: "房型" },
+      交通: { title: "車次／班次（例如 由布院之森 1 號）", from: "出發站", to: "抵達站", start: "出發時間", end: "抵達時間", code: "訂位代號", seat: "車廂／座位" },
+      租車: { title: "租車公司", from: "取車地點", to: "還車地點", start: "取車時間", end: "還車時間", code: "預約編號", seat: "車型" },
+      保險: { title: "保險名稱", from: null, to: null, start: "生效時間", end: "結束時間", code: "保單號碼", seat: null },
+      其他: { title: "名稱", from: "地點", to: null, start: "開始時間", end: "結束時間", code: "預約編號", seat: "方案／人數" },
+    };
+    const upd = () => {
+      const L = BL[f.elements.type.value] || BL.其他;
+      for (const [k, lab] of Object.entries(L)) {
+        const l = f.querySelector(`[data-lk="${k}"]`), el = f.elements[k]; if (!l || !el) continue;
+        const show = lab !== null || !!el.value; // 有舊資料的欄位不藏, 免得看不到
+        l.textContent = lab || l.dataset.l0 || l.textContent; l.dataset.l0 ||= l.textContent; l.style.display = el.style.display = show ? "" : "none";
+      }
+    };
+    f.querySelectorAll("[data-lk]").forEach((l) => (l.dataset.l0 = l.textContent));
+    f.elements.type.addEventListener("change", upd); upd();
+  }
   // 必買多張照片: 第一張是封面(fileId), 其他放 photos; 按 ✕ 拿掉, 存檔時才真的刪
   const shKeep = kind === "shop" ? [...(o.fileId ? [{ fileId: o.fileId, fileName: o.fileName, fileType: o.fileType }] : []), ...(o.photos || [])] : [];
   const shDrop = [];
@@ -3473,7 +3494,7 @@ function bookCard(b) {
   return `<div class="card" data-edit="books:${b.id}"><div class="row"><h3 class="sp">${icon} ${esc(b.title)}</h3>${b.paid ? '<span class="tag">已付</span>' : '<span class="tag" style="background:var(--warn);color:#fff">未付</span>'}</div>
     ${b.from || b.to ? `<div>${b.type === "住宿" ? mapLink(b.from) : esc(b.from) + (b.to ? " → " + esc(b.to) : "")}</div>` : ""}
     <div class="mut">${dt(b.start)}${b.end ? " ～ " + dt(b.end) : ""}</div>
-    <div class="mut">${b.code ? `訂位：<b style="color:var(--fg);user-select:all">${esc(b.code)}</b>` : ""}${b.seat ? "・" + esc(b.seat) : ""}${b.price ? `・${fmt(b.price, 2)} ${b.cur}` : ""}</div>
+    <div class="mut">${b.code ? `${{ 住宿: "訂房", 保險: "保單", 租車: "預約" }[b.type] || "訂位"}：<b style="color:var(--fg);user-select:all">${esc(b.code)}</b>` : ""}${b.seat ? "・" + esc(b.seat) : ""}${b.price ? `・${fmt(b.price, 2)} ${b.cur}` : ""}</div>
     ${b.note ? `<div class="mut" style="white-space:pre-wrap">${esc(b.note)}</div>` : ""}
     ${b.type === "機票" && /T\d\d:\d\d/.test(b.start || "") ? `<div class="row noprint" style="margin-top:6px"><button class="sm" data-act="airport" data-id="${b.id}">⏱ 機場時間倒推</button></div>` : ""}</div>`;
 }
