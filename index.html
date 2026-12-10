@@ -1880,7 +1880,7 @@ function receiptsCsv(t) {
 function settleCalc(t) {
   const paid = Object.fromEntries(t.people.map((p) => [p, 0])), owe = { ...paid };
   for (const e of t.exp) {
-    const v = toHome(e.amt, e.cur), sp = (e.split && e.split.length ? e.split : t.people).filter((p) => p in owe);
+    const v = toHome(e.amt, e.cur), sp = (Array.isArray(e.split) ? e.split : t.people).filter((p) => p in owe); // 分攤全部不勾 = 不分帳(舊資料沒有這欄的照舊大家平分)
     if (!sp.length || !isFinite(v)) continue;
     if (e.payer in paid) paid[e.payer] += v;
     sp.forEach((p) => (owe[p] += v / sp.length));
@@ -1900,7 +1900,7 @@ function settleCalc(t) {
 function settleText(t) {
   const { paid, owe, tr } = settleCalc(t), H = t.home;
   return [`💰 ${t.name} 分帳`, "", ...t.people.map((p) => `${p}：付了 ${fmt(paid[p])}，應付 ${fmt(owe[p])}`), "",
-    tr.length ? "👉 轉帳：" : "✅ 已結清", ...tr.map(([a, b, m]) => `${a} → ${b}：${fmt(m)} ${H}`)].join("\n");
+    tr.length ? "👉 轉帳：" : "✅ 已結清", ...tr.map(([a, b, m]) => `${a} → ${b}：${fmt(m)} ${H}`)].join("\n") + (t.exp.some((e) => Array.isArray(e.split) && !e.split.length) ? "\n（沒勾分攤的不算）" : "");
 }
 
 // ===== 住宿 =====
@@ -3228,7 +3228,7 @@ const V = {
     const by = {}; shown.forEach((e) => (by[e.date || "未定"] ||= []).push(e));
     const dayTot = {}; xs.forEach((e) => { const k = e.date || "未定"; dayTot[k] = (dayTot[k] || 0) + toHome(e.amt, e.cur); });
     h += Object.keys(by).sort().reverse().map((d) => `<div class="daybar row"><span class="sp">${d} ${dayName(d) ? "(" + dayName(d) + ")" : ""}</span><span class="mut" style="${daily && dayTot[d] > daily ? "color:var(--red);font-weight:700" : ""}">${fmt(dayTot[d])} ${t.home}${daily && dayTot[d] > daily ? " 超支" : ""}</span></div>` +
-      by[d].map((e) => `<div class="card row" data-edit="exp:${e.id}"><div class="sp"><b>${esc(e.note || e.cat)}</b>${e.fileId ? ` <button class="sm" data-act="fopen" data-k="exp" data-id="${e.id}">🧾</button>` : ""}<div class="mut">${esc(e.cat)}・${esc(e.pay || "")}${t.people.length > 1 ? `・${esc(e.payer)}付` : ""}</div></div>
+      by[d].map((e) => `<div class="card row" data-edit="exp:${e.id}"><div class="sp"><b>${esc(e.note || e.cat)}</b>${e.fileId ? ` <button class="sm" data-act="fopen" data-k="exp" data-id="${e.id}">🧾</button>` : ""}<div class="mut">${esc(e.cat)}・${esc(e.pay || "")}${t.people.length > 1 ? `・${esc(e.payer)}付${Array.isArray(e.split) && !e.split.length ? "・不分帳" : ""}` : ""}</div></div>
         <div style="text-align:right"><b>${fmt(e.amt, 2)} ${e.cur}</b>${e.cur !== t.home ? `<div class="mut">≈ ${fmt(toHome(e.amt, e.cur))} ${t.home}</div>` : ""}</div></div>`).join("")).join("");
     if (sorted.length > shown.length) h += `<div style="text-align:center;margin:10px 0"><button data-act="expall">顯示全部 ${sorted.length} 筆</button></div>`;
     return h + (t.exp.length ? "" : `<div class="empty">還沒有花費</div>`);
@@ -3469,6 +3469,7 @@ function settle(t) {
   const { paid, owe, tr } = settleCalc(t);
   return `<div class="card"><div class="row"><h3 class="sp">分帳結算</h3><button class="sm" data-act="settleshare">傳給大家</button></div>
     <table>${t.people.map((p) => `<tr><td>${esc(p)}</td><td class="r mut">付了 ${fmt(paid[p])}</td><td class="r mut">應付 ${fmt(owe[p])}</td></tr>`).join("")}</table>
+    ${(() => { const no = t.exp.filter((e) => Array.isArray(e.split) && !e.split.length); return no.length ? `<div class="mut" style="margin-top:4px;font-size:calc(12px*var(--fz,1))">有 ${no.length} 筆沒勾分攤，不算進分帳</div>` : ""; })()}
     <div style="margin-top:6px">${tr.length ? tr.map(([a, b, m]) => `<div>👉 ${esc(a)} → ${esc(b)}：<b>${fmt(m)}</b> ${t.home}</div>`).join("") : '<div class="mut">✅ 已結清</div>'}</div></div>`;
 }
 
