@@ -71,6 +71,8 @@ table{width:100%;border-collapse:collapse;font-size:calc(14px*var(--fz,1))}
 td{padding:5px 2px;border-bottom:1px solid var(--line)}
 td.r{text-align:right;font-variant-numeric:tabular-nums}
 a{color:var(--acc)}
+.calbar{position:sticky;top:var(--hh,57px);z-index:4;background:var(--bg);margin:0 -16px 8px;padding:6px 16px 2px;border-bottom:1px solid var(--line);box-shadow:0 4px 8px -6px rgba(0,0,0,.25)}.calfil{margin:2px 0 4px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 18%,var(--card));color:var(--fg);font-size:calc(13px*var(--fz,1));cursor:pointer}.calfil b{color:var(--warn);margin-left:4px;white-space:nowrap}
+.calbar h3{font-size:calc(15px*var(--fz,1));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.calbar>.row:last-child{flex-wrap:nowrap;gap:6px}.calbar>.row:last-child :is(a,button){padding:4px 8px;white-space:nowrap;flex-shrink:0}
 .daybar{position:sticky;top:57px;background:var(--bg);padding:6px 0;font-weight:700;z-index:1}
 .time{font-variant-numeric:tabular-nums;font-weight:600;min-width:46px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -279,7 +281,7 @@ html.ffon,html.ffon body{overflow:hidden}
 #printcal{display:none}
 html.pdfgen #printcal{display:block;position:absolute;left:0;top:0;width:718px;z-index:-1;background:#fff;color:#111}
 #printcal .pday{background:#fff;padding:14px;width:718px;box-sizing:border-box}
-#printcal .pctitle{font-size:12px;color:#666;margin:0 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}#printcal .pctitle small{margin-left:8px}
+#printcal .calbar{position:static;margin:0 0 6px;padding:0;box-shadow:none;border:0;background:none}#printcal .pctitle{font-size:12px;color:#666;margin:0 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}#printcal .pctitle small{margin-left:8px}
 #printcal .card,#printcal .calban{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}#printcal .card{background:#fff!important}#printcal a{text-decoration:none}
 #pdfwait{position:fixed;inset:0;z-index:2000;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:var(--fg)}
 @media print{.rimg{width:auto!important;height:auto!important;max-width:100%!important;max-height:12cm!important}.card.row:has(.rimg){display:block}header,nav,.fab,.noprint,.chips{display:none!important}.printonly{display:block!important}body{padding:0;background:#fff;color:#000}.card{break-inside:avoid;border-color:#ccc;background:#fff}.daybar{position:static;background:#fff}a{color:#000}}
@@ -478,6 +480,8 @@ function unstick() {
   if (typeof calDrag !== "undefined" && calDrag.on) { calDrag.on = false; dayDrop.hide(); document.querySelectorAll(".caldrag").forEach((e) => { e.classList.remove("caldrag"); e.style.opacity = e.style.zIndex = ""; }); render(); }
 }
 addEventListener("pageshow", (e) => e.persisted && unstick());
+// 上方標題列高度(各風格不一樣), 讓行事曆的日期列剛好黏在它下面
+addEventListener("DOMContentLoaded", () => { const hd = document.querySelector("header"); if (!hd || !window.ResizeObserver) return; new ResizeObserver(() => document.documentElement.style.setProperty("--hh", hd.offsetHeight + "px")).observe(hd); });
 addEventListener("pagehide", flushPush);
 // 舊版建立的旅程缺新功能的欄位(錢包、日記、必買…), 載入時補上預設值
 function fillTrip(t) {
@@ -2057,11 +2061,11 @@ function calHtml(t) {
   const lo = evs.length ? Math.max(0, Math.min(9, Math.floor(Math.min(...evs.map((v) => v.s)) / 60) - 1)) : 8;
   const hi = evs.length ? Math.max(20, Math.ceil(Math.max(...evs.map((v) => v.e)) / 60)) : 21;
   const wh = wakeHotel(t, d), sh = sleepHotel(t, d);
-  let h = `<div class="row noprint" style="margin-bottom:6px;flex-wrap:nowrap">
+  let h = `<div class="calbar"><div class="row noprint" style="margin-bottom:6px;flex-wrap:nowrap">
       <button class="sm" data-act="calprev" ${idx ? "" : "disabled"}>‹</button>
       <div class="chips" style="margin:0;flex:1">${days.map((x) => `<button class="${x === d ? "on" : ""}" data-f="cd" data-v="${x}">${x.slice(5)}(${dayName(x)})</button>`).join("")}</div>
       <button class="sm" data-act="calnext" ${idx < days.length - 1 ? "" : "disabled"}>›</button></div>
-    <div class="row" style="margin:4px 0 8px"><h3 class="sp" style="margin:0">${n > 0 ? `Day ${n}・` : ""}${d} (${dayName(d)})</h3><span class="wx">${wxTxt(wxOf(t, d))}</span>${dayMapA(t, d, "btn sm")}<button class="sm noprint" data-act="optday" title="依距離重排今天的順序與時間">🔀 排順序</button></div>
+    <div class="row" style="margin:4px 0 8px"><h3 class="sp" style="margin:0" title="${d}">${n > 0 ? `Day ${n}・` : ""}${d.slice(5).replace("-", "/")}(${dayName(d)})</h3><span class="wx">${wxTxt(wxOf(t, d))}</span>${dayMapA(t, d, "btn sm")}<button class="sm noprint" data-act="optday" title="依距離重排今天的順序與時間">🔀 排順序</button></div>${filt.ic && items.length > shown.length ? `<div class="calfil noprint" data-f="ic" data-v="">🔍 只顯示「${esc(filt.ic)}」，隱藏了 ${items.length - shown.length} 個行程 <b>✕ 顯示全部</b></div>` : ""}</div>
     ${wxOf(t, d) ? `<div class="mut" style="margin:-4px 0 8px">${outfit(wxOf(t, d))}</div>` : ""}${hd0(t) ? `<div class="mut noprint" style="margin:-4px 0 8px;font-size:calc(12px*var(--fz,1))">🕘 時間都是當地時間；左邊小字是${homeName(t)}時間（${homeName(t)}${hd0(t) < 0 ? "慢" : "快"} ${Math.abs(hd0(t)) / 60} 小時）</div>` : ""}${wxAlertHtml(t, d)}${holHtml(t, d)}${feeHtml(t, d)}${rainHtml(t, d)}
     ${present.length > 1 ? `<div class="chips noprint"><button class="${!filt.ic ? "on" : ""}" data-f="ic" data-v="">全部</button>${present.map(([c, ic]) => `<button class="${filt.ic === c ? "on" : ""}" data-f="ic" data-v="${c}"><span class="cdot c-${c}"></span>${ic} ${c}</button>`).join("")}</div>` : ""}`;
   for (const i of banners) { const k = spanDates(i.date, d).length, N = nights(i);
@@ -2199,10 +2203,11 @@ document.addEventListener("pointerdown", (e) => {
   };
   const end = () => {
     clearTimeout(st.timer);
-    removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", end);
+    removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", cancel);
     el.classList.remove("caldrag"); el.style.opacity = ""; calDrag.on = false; dayDrop.hide();
     const uc = $(".uscard"); uc && uc.classList.remove("dropok");
   };
+  const cancel = () => { const was = st.active; end(); if (was) render(); }; // 被系統取消(捲動、來電、切 App): 方塊放回原位
   const up = () => {
     const was = st.active && st.s != null; end();
     if (!was) return;
@@ -2226,7 +2231,7 @@ document.addEventListener("pointerdown", (e) => {
     placeByTime(t, it); save(); render();
     toast(`已改成 ${it.time}${it.end ? "–" + it.end : ""}`);
   };
-  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", end);
+  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", cancel);
 });
 // 待排景點拖進行事曆: 放開的位置就是開始時間(15 分鐘一格), 預設 1.5 小時
 document.addEventListener("pointerdown", (e) => {
@@ -2343,8 +2348,8 @@ function freeSlot(t, d, sp) {
 function calScroll() {
   const cal = $(".cal"); if (!cal || calScroll.done === filt.cd) return;
   calScroll.done = filt.cd;
-  const target = $(".calnow") || $(".cale");
-  if (target) scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + scrollY - 160) });
+  const target = $(".calnow") || $(".cale"), bar = $(".calbar"), off = (bar ? bar.getBoundingClientRect().bottom - Math.min(0, bar.getBoundingClientRect().top) : 160) + 30;
+  if (target) scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + scrollY - off) });
 }
 
 // ===== 今日模式: 下一站、幾分後出發、一鍵導航(用旅程當地時間) =====
